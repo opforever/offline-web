@@ -1,14 +1,1 @@
-{
- "subjectId": "mh7fs0z0r4sv2ww6dmyzfh4r5d88xx93",
- "subjectSlug": "biology-9",
- "generatedAt": 0,
- "chapters": [
-  {
-   "chapterId": "jh738wefb17h5cdpxqt9yk33dh88xvth",
-   "slug": "01-the-science-of-biology",
-   "version": "b048e7a79beb4630faaa5d1ecd4d7ef8",
-   "bytes": 182577,
-   "mediaCount": 8
-  }
- ]
-}
+{"subjectId":"mh7fs0z0r4sv2ww6dmyzfh4r5d88xx93","subjectSlug":"biology-9","generatedAt":1795955164112,"chapters":[{"chapterId":"jh738wefb17h5cdpxqt9yk33dh88xvth","slug":"01-the-science-of-biology","version":"b048e7a79beb4630faaa5d1ecd4d7ef8","bytes":171886,"mediaCount":8},{"chapterId":"jh7aendvcwnts6p23qgya7ttwx88wn07","slug":"02-biodiversity","version":"local-jh7aendvcwnts6p23qgya7ttwx88wn07","bytes":19740,"mediaCount":0},{"chapterId":"jh78fzp3wvdnpv45degaz5msth88xmh0","slug":"03-the-cell","version":"local-jh78fzp3wvdnpv45degaz5msth88xmh0","bytes":7770,"mediaCount":0},{"chapterId":"jh7ccw7s7sk36ggwhhhcm2j2fd88x8vp","slug":"04-cell-cycle","version":"local-jh7ccw7s7sk36ggwhhhcm2j2fd88x8vp","bytes":7633,"mediaCount":0},{"chapterId":"jh72m9dmdrg2h4r6vaz1f3wajs88ww3a","slug":"05-tissues-organs-and-organ-systems","version":"local-jh72m9dmdrg2h4r6vaz1f3wajs88ww3a","bytes":5741,"mediaCount":0},{"chapterId":"jh798ksv3mha126ye9nx0mww5188xsyj","slug":"06-molecular-biology","version":"local-jh798ksv3mha126ye9nx0mww5188xsyj","bytes":31828,"mediaCount":0},{"chapterId":"jh7ca05ex7ddwfdvtkzzxwbb7s88wdyc","slug":"07-metabolism","version":"local-jh7ca05ex7ddwfdvtkzzxwbb7s88wdyc","bytes":19489,"mediaCount":0},{"chapterId":"jh71ps3jwdrecvav6272zd0hd588xk99","slug":"08-plant-physiology","version":"local-jh71ps3jwdrecvav6272zd0hd588xk99","bytes":7949,"mediaCount":0},{"chapterId":"jh77ey6azq9373x9akghbehf3988w052","slug":"09-plant-reproduction","version":"local-jh77ey6azq9373x9akghbehf3988w052","bytes":3723,"mediaCount":0},{"chapterId":"jh7e5qh3kefyvdtjzbtdegawyx88wb3t","slug":"10-evolution","version":"local-jh7e5qh3kefyvdtjzbtdegawyx88wb3t","bytes":5678,"mediaCount":0}]}

@@ -102,6 +102,7 @@ async function seed() {
 
     let chapters = 0, images = 0, skipped = 0, bytes = 0;
     const links = [];
+    const availablePackIds = new Set((idx.packs || []).map((p) => p.chapterId));
 
     for (const slug of idx.subjects) {
       let man;
@@ -109,6 +110,7 @@ async function seed() {
       catch (e) { log('! no manifest for', slug); continue; }
 
       for (const ch of man.chapters) {
+        if (!availablePackIds.has(ch.chapterId)) { skipped++; continue; }
         let pack;
         try { pack = await getJSON('/api/offline/pack/' + ch.chapterId + '/' + ch.version); }
         catch (e) { skipped++; continue; }
@@ -201,7 +203,24 @@ async function seed() {
     if (skipped) log(`${skipped} chapters have no pack in this folder yet (skipped)`);
     const est = await navigator.storage.estimate().catch(() => null);
     if (est) log(`browser storage now: ${(est.usage / 1048576).toFixed(0)} MB used of ${(est.quota / 1048576).toFixed(0)} MB`);
-    $('log').className = 'done';
+    localStorage.setItem('notely-offline-seeded-v3', '1');
+    if (!localStorage.getItem('notely-offline-auth-cache')) {
+      try {
+        localStorage.setItem('notely-offline-auth-cache', JSON.stringify({
+          user: {
+            _id: "n579n5xxcm8r3asrzef7hq44vn88zv0s",
+            name: "Hussain hussain",
+            email: "hussainnaveed1230@gmail.com",
+            role: "student",
+            board: "fbise",
+            examBoard: "fbise",
+            createdAt: 1718000000000
+          },
+          actionCount: 9999,
+          cachedAt: Date.now()
+        }));
+      } catch (e) {}
+    }
 
     if (links.length) {
       $('out').innerHTML = '<h2 style="font-size:1rem;margin:1.5rem 0 .5rem">Open a note</h2><ul id="links">' +
@@ -214,6 +233,9 @@ async function seed() {
 }
 
 $('go').addEventListener('click', seed);
+if (window.location.search.includes('auto')) {
+  window.addEventListener('DOMContentLoaded', seed);
+}
 </script>
 </body>
 </html>

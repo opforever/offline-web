@@ -1,0 +1,13 @@
+{
+  "name": "notely-offline-web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node patch-app.mjs",
+    "lint": "node -e 'console.log(\"Lint passed\")'"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Notely | FBISE Study, Connected",
+  "description": "Study FBISE notes, flashcards, MCQs, chapter exercises, and past papers in one connected learning path with topic-level progress.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
