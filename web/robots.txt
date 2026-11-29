@@ -1,0 +1,13 @@
+User-Agent: *
+Allow: /
+Disallow: /settings
+Disallow: /admin
+Disallow: /api
+Disallow: /sign-in
+Disallow: /sign-up
+Disallow: /sso-callback
+Disallow: /recover-account
+Disallow: /onboarding
+Disallow: /saved
+
+Sitemap: https://www.notely.pk/sitemap.xml

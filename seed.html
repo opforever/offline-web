@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notely offline — load content</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.35rem; margin: 0 0 .35rem; }
+  p.lead { color: #666; margin: 0 0 1.25rem; }
+  button { font: inherit; font-weight: 600; padding: .6rem 1.1rem; border-radius: .5rem;
+           border: 1px solid #111; background: #111; color: #fff; cursor: pointer; }
+  button[disabled] { opacity: .5; cursor: default; }
+  pre#log { background: #f4f4f5; color: #18181b; border-radius: .5rem; padding: .75rem;
+            font-size: 12px; line-height: 1.45; max-height: 22rem; overflow: auto; white-space: pre-wrap; }
+  @media (prefers-color-scheme: dark) { pre#log { background: #1c1c1f; color: #e4e4e7; } button { background:#fff;color:#111; } }
+  a { color: #2563eb; }
+  ul#links { padding-left: 1.1rem; }
+  ul#links li { margin: .15rem 0; }
+  .done { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Notely offline — load the content into this browser</h1>
+<p class="lead">Copies the chapter packs and images from this folder into the same local storage
+the app uses (IndexedDB <code>notely-offline</code> + Cache Storage <code>notely-offline-media-v1</code>).
+Run it once per browser, then open the app. Nothing leaves your machine.</p>
+<button id="go">Load content</button>
+<pre id="log"></pre>
+<div id="out"></div>
+
+<script>
+const DB = 'notely-offline', VER = 2, MEDIA_CACHE = 'notely-offline-media-v1';
+const $ = (id) => document.getElementById(id);
+const log = (...a) => { $('log').textContent += a.join(' ') + '\n'; $('log').scrollTop = 1e9; };
+const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+function openDb() {
+  return new Promise((res, rej) => {
+    const q = indexedDB.open(DB, VER);
+    q.onupgradeneeded = () => {
+      const db = q.result, cn = db.objectStoreNames;
+      if (!cn.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+      if (!cn.contains('taxonomy')) db.createObjectStore('taxonomy', { keyPath: 'key' });
+      if (!cn.contains('packs')) {
+        const s = db.createObjectStore('packs', { keyPath: 'chapterId' });
+        s.createIndex('by_subject', 'subjectId'); s.createIndex('by_subjectSlug', 'subjectSlug');
+      }
+      if (!cn.contains('topics')) db.createObjectStore('topics', { keyPath: 'topicId' }).createIndex('by_chapter', 'chapterId');
+      if (!cn.contains('notes')) db.createObjectStore('notes', { keyPath: 'topicId' }).createIndex('by_chapter', 'chapterId');
+      if (!cn.contains('contentIndex')) db.createObjectStore('contentIndex', { keyPath: 'key' }).createIndex('by_chapter', 'chapterIds', { multiEntry: true });
+      if (!cn.contains('downloads')) db.createObjectStore('downloads', { keyPath: 'subjectSlug' });
+      if (!cn.contains('queryCache')) {
+        const s = db.createObjectStore('queryCache', { keyPath: 'key' });
+        s.createIndex('by_user', 'userId'); s.createIndex('by_accessed', 'accessedAt');
+      }
+      if (!cn.contains('outbox')) {
+        const s = db.createObjectStore('outbox', { keyPath: 'clientOpId' });
+        s.createIndex('by_user', 'userId'); s.createIndex('by_user_created', ['userId', 'createdAt']);
+      }
+      if (!cn.contains('lease')) db.createObjectStore('lease', { keyPath: 'userId' });
+    };
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => rej(q.error);
+    q.onblocked = () => rej(new Error('another tab is holding the database — close it and retry'));
+  });
+}
+
+async function getJSON(u) {
+  const r = await fetch(u, { cache: 'no-store' });
+  if (!r.ok) throw new Error(u + ' -> ' + r.status);
+  return r.json();
+}
+
+async function txDone(tx) {
+  return new Promise((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || new Error('transaction aborted'));
+  });
+}
+
+async function seed() {
+  const btn = $('go'); btn.disabled = true; $('log').textContent = ''; $('out').innerHTML = '';
+  const t0 = Date.now();
+  try {
+    const idx = await getJSON('/api/offline/index');
+    log('subjects in this folder:', idx.subjects.join(', ') || '(none)');
+    log('packs on disk:', idx.packs.length, '| media files:', idx.media);
+
+    const db = await openDb();
+    const cache = await caches.open(MEDIA_CACHE);
+
+    // taxonomy keeps the app's whole subject/chapter/topic index local
+    const tax = await getJSON('/api/offline/taxonomy');
+    await txDone((() => { const tx = db.transaction('taxonomy', 'readwrite');
+      tx.objectStore('taxonomy').put({ key: 'current', taxonomy: tax, etag: '"' + tax.hash + '"', syncedAt: Date.now() });
+      return tx; })());
+    log('taxonomy stored (' + (tax.subjects ? tax.subjects.length : '?') + ' subjects, ' + (tax.topics ? tax.topics.length : '?') + ' topics)');
+
+    let chapters = 0, images = 0, skipped = 0, bytes = 0;
+    const links = [];
+
+    for (const slug of idx.subjects) {
+      let man;
+      try { man = await getJSON('/api/offline/manifest?subject=' + encodeURIComponent(slug)); }
+      catch (e) { log('! no manifest for', slug); continue; }
+
+      for (const ch of man.chapters) {
+        let pack;
+        try { pack = await getJSON('/api/offline/pack/' + ch.chapterId + '/' + ch.version); }
+        catch (e) { skipped++; continue; }
+
+        const subjectId = (pack.subject && pack.subject.subjectId) || man.subjectId;
+        const topics = [], notes = [];
+        const ci = new Map();
+        for (const t of pack.topics || []) {
+          topics.push({ topicId: t.topicId, chapterId: ch.chapterId, subjectId,
+            slug: t.slug, title: t.title, orderInChapter: t.orderInChapter, noteId: t.noteId || null,
+            flashcardsBySection: t.flashcardsBySection, mcqsBySection: t.mcqsBySection,
+            papersBySection: t.papersBySection, slosBySection: t.slosBySection,
+            media: t.media, hash: t.hash, version: pack.version });
+          notes.push({ topicId: t.topicId, chapterId: ch.chapterId, noteId: t.noteId || null, artifact: t.artifact });
+          for (const [kind, groups] of [['flashcard', t.flashcardsBySection], ['mcq', t.mcqsBySection],
+                                        ['paperQuestion', t.papersBySection], ['slo', t.slosBySection]]) {
+            for (const items of Object.values(groups || {})) {
+              for (const it of items || []) {
+                const key = kind + ':' + it._id;
+                let e = ci.get(key);
+                if (!e) { e = { key, kind, id: it._id, topicIds: [], chapterIds: [] }; ci.set(key, e); }
+                if (!e.topicIds.includes(t.topicId)) e.topicIds.push(t.topicId);
+                if (!e.chapterIds.includes(ch.chapterId)) e.chapterIds.push(ch.chapterId);
+              }
+            }
+          }
+        }
+
+        // images -> Cache Storage, keyed exactly like the app does (origin + pathname)
+        let mediaBytes = 0, mediaDone = 0;
+        for (const m of pack.media || []) {
+          const u = new URL(m, location.origin);
+          const key = u.origin + u.pathname;                 // query is dropped, as in the app
+          const hit = await cache.match(key);
+          if (hit) { mediaBytes += Number(hit.headers.get('x-notely-bytes') || 0); mediaDone++; continue; }
+          try {
+            const src = u.pathname + (u.pathname.startsWith('/api/storage/') ? '?proxy=1' : '');
+            const r = await fetch(src);
+            if (!r.ok) { log('  media missing', r.status, m); continue; }
+            const blob = await r.blob();
+            const h = new Headers({
+              'Content-Type': r.headers.get('content-type') || blob.type || 'application/octet-stream',
+              'Cache-Control': 'public, max-age=31536000, immutable',
+              'x-notely-bytes': String(blob.size),
+            });
+            await cache.put(key, new Response(blob, { status: 200, headers: h }));
+            mediaBytes += blob.size; mediaDone++; images++;
+          } catch (e) { log('  media failed', m, String(e)); }
+        }
+
+        // write the chapter: same records the app's own save writes
+        const tx = db.transaction(['packs', 'topics', 'notes', 'contentIndex'], 'readwrite');
+        const ts = tx.objectStore('topics'), ns = tx.objectStore('notes'), cs = tx.objectStore('contentIndex');
+        const oldTopicIds = await req(ts.index('by_chapter').getAllKeys(ch.chapterId));
+        for (const id of oldTopicIds) { await req(ts.delete(id)); await req(ns.delete(id)); }
+        for (const k of await req(ns.index('by_chapter').getAllKeys(ch.chapterId))) await req(ns.delete(k));
+        for (const e of await req(cs.index('by_chapter').getAll(ch.chapterId))) {
+          const rest = e.chapterIds.filter((x) => x !== ch.chapterId);
+          if (!rest.length) await req(cs.delete(e.key));
+          else await req(cs.put({ ...e, chapterIds: rest, topicIds: e.topicIds.filter((id) => !oldTopicIds.includes(id)) }));
+        }
+        for (const t of topics) await req(ts.put(t));
+        for (const n of notes) await req(ns.put(n));
+        for (const e of ci.values()) await req(cs.put(e));
+
+        const packBytes = new TextEncoder().encode(JSON.stringify(pack)).length;
+        await req(tx.objectStore('packs').put({
+          chapterId: ch.chapterId, chapterSlug: ch.slug, subjectId, subjectSlug: slug,
+          version: pack.version, schema: pack.schema, compiler: pack.compiler,
+          bytes: packBytes, media: pack.media || [], mediaBytes, mediaDone,
+          topicIds: topics.map((t) => t.topicId), installedAt: Date.now(),
+        }));
+        await txDone(tx);
+
+        await txDone((() => { const d = db.transaction('downloads', 'readwrite');
+          d.objectStore('downloads').put({ subjectSlug: slug, subjectId, status: 'done',
+            requestedAt: Date.now(), updatedAt: Date.now(), error: null, errorCode: null });
+          return d; })());
+
+        chapters++; bytes += packBytes + mediaBytes;
+        log('✓', slug, '/', ch.slug, '—', topics.length, 'notes,', mediaDone, 'images');
+        if (topics.length) links.push({ subject: slug, chapter: ch.slug, topic: topics[0].slug,
+                                        title: (man.chapters.length > 1 ? ch.slug + ' · ' : '') + topics[0].title });
+      }
+    }
+
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    log('');
+    log(`DONE in ${secs}s — ${chapters} chapters, ${images} new images, ${(bytes / 1048576).toFixed(1)} MB`);
+    if (skipped) log(`${skipped} chapters have no pack in this folder yet (skipped)`);
+    const est = await navigator.storage.estimate().catch(() => null);
+    if (est) log(`browser storage now: ${(est.usage / 1048576).toFixed(0)} MB used of ${(est.quota / 1048576).toFixed(0)} MB`);
+    $('log').className = 'done';
+
+    if (links.length) {
+      $('out').innerHTML = '<h2 style="font-size:1rem;margin:1.5rem 0 .5rem">Open a note</h2><ul id="links">' +
+        links.map((l) => `<li><a href="/${l.subject}/${l.chapter}/${l.topic}">${l.title}</a></li>`).join('') + '</ul>';
+    }
+  } catch (e) {
+    log('FAILED:', (e && e.name) + ': ' + (e && e.message));
+    console.error(e);
+  } finally { btn.disabled = false; }
+}
+
+$('go').addEventListener('click', seed);
+</script>
+</body>
+</html>
